@@ -89,7 +89,19 @@ calibrated_ratio = provider output_tokens / observed stream characters
 
 Only completed non-tool responses calibrate that ratio. Missing token fields stay
 `null`, never a fabricated zero. Route cards also show median TTFT, the cache-hit
-formula above, token/reasoning sums and call/error counts.
+formula above and call/error counts.
+
+### Session tokens
+
+Speed uses the latest 10 calls, but token accounting does **not** use that window.
+`session_summaries()` groups every retained call by `session_id` and route, summing
+input, cache-read, cache-write, output and reasoning tokens, calls and errors. The
+session table shows `title` and `source` resolved read-only from the profile's
+`state.db`; `display_name` and the session ID are the fallbacks. A missing title is
+never invented. `total_tokens = input + cache_read + output`; cache-write is kept
+as a separate bucket. Each session also reports `decode_tps`, `total_tps` and
+`median_ttft_s`: the two rates are Σoutput ÷ Σcorresponding duration over all
+retained calls, not an arithmetic mean of per-call rates.
 
 ## Tokens
 

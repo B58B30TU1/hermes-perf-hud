@@ -138,6 +138,41 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(pd.public_snapshot(self.store._merged())["active_count"], 0)
 
 
+    def test_tokens_are_grouped_by_named_session_and_channel(self):
+        titles = {
+            "s1": {"session_id": "s1", "session_name": "Dashboard task", "session_channel": "desktop"},
+            "s2": {"session_id": "s2", "session_name": "WeCom question", "session_channel": "wecom"},
+        }
+        store = pd.PlanDashboard(self.root, pid=103,
+                                 session_resolver=lambda sid, platform: titles[sid])
+        calls = [
+            event("one", session_id="s1", turn_id="t1", api_call_count=1),
+            event("two", session_id="s1", turn_id="t2", api_call_count=2),
+            event("three", session_id="s2", turn_id="t3", api_call_count=3),
+        ]
+        for item in calls:
+            store.pre(item)
+            store.post(item)
+        snap = pd.public_snapshot(store._merged(), now=106.0)
+        route = snap["routes"][0]
+        self.assertEqual(route["calls"], 3)
+        self.assertEqual(route["session_count"], 2)
+        sessions = {item["session_id"]: item for item in snap["sessions"]}
+        self.assertEqual(sessions["s1"]["session_name"], "Dashboard task")
+        self.assertEqual(sessions["s1"]["session_channel"], "desktop")
+        self.assertEqual(sessions["s1"]["calls"], 2)
+        self.assertEqual(sessions["s1"]["input_tokens"], 2000)
+        self.assertEqual(sessions["s1"]["cache_read_tokens"], 8000)
+        self.assertEqual(sessions["s1"]["output_tokens"], 200)
+        self.assertEqual(sessions["s1"]["reasoning_tokens"], 40)
+        self.assertEqual(sessions["s1"]["total_tokens"], 10200)
+        self.assertEqual(sessions["s1"]["decode_tps"], 25.0)
+        self.assertEqual(sessions["s1"]["total_tps"], 20.0)
+        self.assertEqual(sessions["s1"]["median_ttft_s"], 1.0)
+        self.assertEqual(sessions["s2"]["session_name"], "WeCom question")
+        self.assertEqual(sessions["s2"]["session_channel"], "wecom")
+
+
 class ModuleTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

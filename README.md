@@ -35,6 +35,7 @@ popover      TPS · Session Avg TPS · TTFT · LLM calls ·
 | **Gateway / Plan dashboard** | A full HTML page grouping real Gateway, Desktop and auxiliary traffic by channel and model, with active-call estimates, confirmed decode rates, full-API TPS, TTFT, token/cache counters, errors and recent-call history. |
 | **Local model visibility** | Loopback, RFC1918, `.local` and container-host endpoints are grouped as `Local` automatically; no endpoint is probed. |
 | **Multi-process safety** | Gateway and Dashboard writers keep per-process snapshots; reads merge and de-duplicate them, so one writer cannot overwrite the other's metrics. |
+| **Session token accounting** | Token totals and decode/full-API rates are grouped by session rather than shown as a per-call window. The session table resolves `title` and `source` from the profile's read-only `state.db`, with `display_name` / session-ID fallbacks. Route-card speed windows remain separate. |
 | **History** | On by default: performance metadata for the last 50 sessions, one JSON file per profile. No content, ever. |
 | **Reset / clear controls** | `Reset current statistics` zeroes the plugin's own counters; `Clear history` empties the history file. Neither touches Hermes session state. |
 
@@ -177,7 +178,9 @@ tool_time_ms · llm_calls
 
 **Never stored**, and not present in any snapshot, event or disk record: prompts,
 model responses, conversation contents, tool arguments, tool results, request
-bodies, API keys.
+bodies, API keys. The Plan Dashboard additionally stores session IDs, generated
+session titles and source channels as metadata; it never reads message bodies to
+construct those labels.
 
 Three gates enforce it: handlers copy a fixed field list, `snapshot()` builds a new
 dict with no text key, and the history writer persists an allow-list
@@ -223,7 +226,7 @@ the privacy boundary and the REST surface — are in
 | `POST /reset` | Zero the plugin's in-memory aggregation for one session (or all). |
 | `POST /clear-history` | Empty the history file. Keeps live counters. |
 | `GET /status` | Version, tracked sessions, broadcast counters, history stats. |
-| `GET /plan-dashboard` | Merged channel/model cards, active streams, confirmed rates, token/cache/error counters and recent calls. |
+| `GET /plan-dashboard` | Merged channel/model cards, active streams, confirmed rates, per-session token/cache/error counters and recent calls. |
 | `GET /plan-dashboard/status` | Collector configuration, writer count and latest snapshot timestamp. |
 
 ## Controls
@@ -278,7 +281,7 @@ auth ticket; unauthenticated requests get a masked 404, not a 401.
 
 ```bash
 cd tests
-python -m unittest discover -v          # 78 tests, stdlib only — no pytest needed
+python -m unittest discover -v          # 79 tests, stdlib only — no pytest needed
 ```
 
 ```bash

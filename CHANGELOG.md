@@ -17,7 +17,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Per-process JSON snapshots with merged, de-duplicated reads for Gateway/Desktop or
   isolated-worker deployments.
 - `GET /plan-dashboard` and `/plan-dashboard/status` REST routes.
-- Thirteen dashboard tests covering channel classification, rate formulas, short-stream
+- **Session token accounting**: token totals and per-session decode/full-API rates with read-only title/source
+  resolution from `state.db` and session-ID fallbacks; rate windows stay per-route.
+- Fourteen dashboard tests covering channel classification, rate formulas, short-stream
   suppression, errors, stream privacy, stale calls and multi-process merging.
 
 ## [1.0.0] — 2026-10-28

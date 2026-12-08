@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sqlite3
 import statistics
 import threading
 import time
@@ -20,6 +21,38 @@ from urllib.parse import urlparse
 MAX_HISTORY = 40
 MIN_DECODE_SECONDS = 0.25
 STORE_MODULE = "hermes_perf_hud_plan_dashboard"
+_SESSION_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def session_metadata(session_id: str, platform: str = "") -> dict:
+    """Resolve a session title/channel read-only; fall back to the public ID."""
+    if not session_id:
+        return {"session_id": "", "session_name": "", "session_channel": platform}
+    now = time.time()
+    cached = _SESSION_CACHE.get(session_id)
+    if cached and now - cached[0] < 60:
+        return dict(cached[1])
+    result = {"session_id": session_id, "session_name": session_id,
+              "session_channel": platform}
+    home = os.environ.get("HERMES_HOME")
+    if home:
+        db = Path(home) / "state.db"
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+            try:
+                row = con.execute(
+                    "SELECT title, display_name, source FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+            finally:
+                con.close()
+            if row:
+                result["session_name"] = str(row[0] or row[1] or session_id)
+                result["session_channel"] = str(row[2] or platform)
+        except (sqlite3.Error, OSError):
+            pass
+    _SESSION_CACHE[session_id] = (now, dict(result))
+    return result
 
 
 def _number(value: Any, default: float = 0.0) -> float:
@@ -103,9 +136,11 @@ def _record_identity(record: dict) -> str:
 class PlanDashboard:
     """One process's writer plus a merged, read-only view of all local writers."""
 
-    def __init__(self, data_dir: Path, *, pid: Optional[int] = None) -> None:
+    def __init__(self, data_dir: Path, *, pid: Optional[int] = None,
+                 session_resolver=None) -> None:
         self.root = Path(data_dir) / "plan-dashboard"
         self.state_file = self.root / f"state-{pid or os.getpid()}.json"
+        self._session_resolver = session_resolver or session_metadata
         self._lock = threading.RLock()
         self._routes: dict[str, dict] = {}
         self._active: dict[str, dict] = {}
@@ -252,6 +287,10 @@ class PlanDashboard:
                     route["ratio_samples"] = samples + 1
             record = {
                 "event_id": str(event.get("api_request_id") or f"{key}:{ended}"),
+                **self._session_resolver(
+                    str(event.get("session_id") or (active or {}).get("session_id") or ""),
+                    str(event.get("platform") or (active or {}).get("platform") or ""),
+                ),
                 "ts": ended,
                 "input_tokens": _optional_int(usage, "input_tokens"),
                 "output_tokens": output,
@@ -288,6 +327,10 @@ class PlanDashboard:
                                             _new_route(model, base_url, provider))
             record = {
                 "event_id": str(event.get("api_request_id") or f"{key}:{ended}"),
+                **self._session_resolver(
+                    str(event.get("session_id") or (active or {}).get("session_id") or ""),
+                    str(event.get("platform") or (active or {}).get("platform") or ""),
+                ),
                 "ts": ended, "input_tokens": None, "output_tokens": 0,
                 "cache_read_tokens": None, "cache_write_tokens": None, "reasoning_tokens": None,
                 "ttft_s": None, "duration_s": duration, "stream_duration_s": None,
@@ -387,6 +430,59 @@ def _public_active(active: dict, ratio: float, now: float) -> dict:
     }
 
 
+def session_summaries(raw_routes: dict) -> list[dict]:
+    """Aggregate tokens by session, not by call; speed windows remain per-route."""
+    groups: dict[str, dict] = {}
+    for route_id, route in raw_routes.items():
+        for record in route.get("history") or []:
+            session_id = str(record.get("session_id") or "")
+            key = f"{session_id or 'legacy'}|{route_id}"
+            group = groups.setdefault(key, {
+                "id": key,
+                "session_id": session_id,
+                "session_name": record.get("session_name") or
+                                (f"Session {session_id[:12]}…" if session_id else "Legacy calls (no session ID)"),
+                "session_channel": record.get("session_channel") or record.get("platform") or "unknown",
+                "channel": route.get("channel"), "model": route.get("model"),
+                "input_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0,
+                "output_tokens": 0, "reasoning_tokens": 0,
+                "calls": 0, "errors": 0, "last_at": 0,
+                "has_usage": False, "has_reasoning": False,
+                "decode_output": 0, "decode_seconds": 0.0,
+                "total_output": 0, "total_seconds": 0.0, "ttft_samples": [],
+            })
+            if record.get("session_name"):
+                group["session_name"] = record["session_name"]
+            if record.get("session_channel") or record.get("platform"):
+                group["session_channel"] = record.get("session_channel") or record.get("platform")
+            if record.get("input_tokens") is not None or record.get("cache_read_tokens") is not None:
+                group["has_usage"] = True
+            if record.get("reasoning_tokens") is not None:
+                group["has_reasoning"] = True
+            for field in ("input_tokens", "cache_read_tokens", "cache_write_tokens",
+                          "output_tokens", "reasoning_tokens"):
+                group[field] += int(record.get(field) or 0)
+            group["calls"] += 1
+            group["errors"] += int(bool(record.get("error")))
+            group["last_at"] = max(group["last_at"], _number(record.get("ts")))
+            if record.get("decode_tps") is not None and _number(record.get("stream_duration_s")) > 0:
+                group["decode_output"] += int(record.get("output_tokens") or 0)
+                group["decode_seconds"] += _number(record["stream_duration_s"])
+            if record.get("total_tps") is not None and _number(record.get("duration_s")) > 0:
+                group["total_output"] += int(record.get("output_tokens") or 0)
+                group["total_seconds"] += _number(record["duration_s"])
+            if record.get("ttft_s") is not None:
+                group["ttft_samples"].append(float(record["ttft_s"]))
+    result = []
+    for group in groups.values():
+        group["total_tokens"] = group["input_tokens"] + group["cache_read_tokens"] + group["output_tokens"]
+        group["decode_tps"] = group["decode_output"] / group["decode_seconds"] if group["decode_seconds"] > 0 else None
+        group["total_tps"] = group["total_output"] / group["total_seconds"] if group["total_seconds"] > 0 else None
+        group["median_ttft_s"] = statistics.median(group["ttft_samples"]) if group["ttft_samples"] else None
+        result.append(group)
+    return sorted(result, key=lambda item: item["last_at"], reverse=True)
+
+
 def public_snapshot(raw: dict, now: Optional[float] = None) -> dict:
     """Build the privacy-bounded API object from merged snapshots."""
     now = time.time() if now is None else now
@@ -403,10 +499,10 @@ def public_snapshot(raw: dict, now: Optional[float] = None) -> dict:
     for key, route in raw_routes.items():
         history = route.get("history") or []
         recent = history[-10:]
-        input_tokens = _token_sum(recent, "input_tokens")
-        cache_read = _token_sum(recent, "cache_read_tokens")
-        output = _token_sum(recent, "output_tokens")
-        reasoning = _token_sum(recent, "reasoning_tokens")
+        input_tokens = _token_sum(history, "input_tokens")
+        cache_read = _token_sum(history, "cache_read_tokens")
+        output = _token_sum(history, "output_tokens")
+        reasoning = _token_sum(history, "reasoning_tokens")
         denominator = (input_tokens or 0) + (cache_read or 0)
         ttft = [float(r["ttft_s"]) for r in recent if r.get("ttft_s") is not None]
         routes.append({
@@ -417,11 +513,12 @@ def public_snapshot(raw: dict, now: Optional[float] = None) -> dict:
             "avg_total_tps": _weighted_rate(recent, "total_tps", "duration_s"),
             "median_ttft_s": statistics.median(ttft) if ttft else None,
             "input_tokens": input_tokens, "cache_read_tokens": cache_read,
-            "cache_write_tokens": _token_sum(recent, "cache_write_tokens"),
+            "cache_write_tokens": _token_sum(history, "cache_write_tokens"),
             "output_tokens": output, "reasoning_tokens": reasoning,
             "cache_hit_pct": 100.0 * (cache_read or 0) / denominator if denominator > 0 else None,
             "reasoning_pct": 100.0 * (reasoning or 0) / output if reasoning is not None and output else None,
-            "calls": len(recent), "errors": sum(bool(r.get("error")) for r in recent),
+            "calls": len(history), "errors": sum(bool(r.get("error")) for r in history),
+            "session_count": len({r.get("session_id") for r in history if r.get("session_id")}),
             "history": history[-20:],
         })
     routes.sort(key=lambda r: (not bool(r["active"]), str(r["channel"]), str(r["model"])))
@@ -429,9 +526,10 @@ def public_snapshot(raw: dict, now: Optional[float] = None) -> dict:
     completed.sort(key=lambda r: _number(r.get("ts")), reverse=True)
     return {
         "server_time": now, "collector_updated_at": raw.get("updated_at"), "routes": routes,
+        "sessions": session_summaries(raw_routes),
         "active_count": sum(len(r["active"]) for r in routes),
         "latest_decode_tps": completed[0]["decode_tps"] if completed else None,
-        "privacy": "timing, model/channel identity and counters only; no content or credentials",
+        "privacy": "timing, model/channel identity, session title/channel and counters; no prompt/response content or credentials",
         "live_note": "In-progress rates are five-second stream estimates; completed rates use provider usage.",
     }
 

@@ -171,6 +171,11 @@ an atomic replace. The read path merges those files and de-duplicates request ID
 so Gateway/Desktop or isolated workers cannot overwrite one another. Active rows
 older than 30 minutes are treated as abandoned, not live.
 
+For the session-token table, a resolver reads `title`, `display_name` and `source`
+from the profile's `state.db` with SQLite's read-only URI and a 60-second cache.
+The resolver is injectable in tests. Missing databases/rows fall back to the public
+session ID and hook platform; no title is inferred from prompt content.
+
 The dashboard itself is static HTML served from the plugin's authenticated
 Dashboard assets. Its only network path is `GET /api/plugins/perf-hud/plan-dashboard`
 once per second while visible; it sends no model or local-endpoint probes.
