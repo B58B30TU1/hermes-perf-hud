@@ -3,9 +3,9 @@ version: 1.0.0
 manifest_version: 1
 kind: standalone
 description: >-
-  Live performance HUD for the Hermes desktop app: a status-bar chip with
-  core-compatible TPS, TTFT, LLM calls and cache hit rate, a statistics popover,
-  and optional 50-session local history. Observes public hooks only — no core
+  Live performance HUD for the Hermes desktop app plus a multi-channel Gateway
+  dashboard: status-bar TPS, TTFT, active stream estimates, confirmed decode rates,
+  token/cache counters, tool time, local history and recent provider calls. Observes public hooks only — no core
   changes, and never stores prompts, responses or tool payloads.
 author: Georgios Kaukas (g3org3yo)
 license: MIT
@@ -18,6 +18,11 @@ provides_hooks:
   - pre_api_request
   - post_api_request
   - api_request_error
+  - pre_auxiliary_call
+  - post_auxiliary_call
+  - on_stream_start
+  - on_stream_delta
+  - on_stream_end
   - post_llm_call
   - post_tool_call
   - on_session_start

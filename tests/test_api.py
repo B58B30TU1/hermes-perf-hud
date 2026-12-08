@@ -17,6 +17,7 @@ from pathlib import Path
 from _loader import ROOT, load
 
 rt = load("runtime")
+plans = load("plan_dashboard")
 
 try:  # pragma: no cover - depends on the host environment
     from fastapi import FastAPI
@@ -75,8 +76,10 @@ class RouteTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
         rt._reset_for_tests()
+        plans._reset_for_tests()
         self.ctx = FakeCtx(self.data_dir)
         rt.configure(self.ctx)
+        plans.configure(self.ctx)
 
     def test_snapshot_returns_the_aggregate(self):
         rt.on_post_api(**api_event())
@@ -139,6 +142,24 @@ class RouteTests(unittest.TestCase):
         body = self.client.get("/sessions").json()
         self.assertEqual(len(body["sessions"]), 2)
         self.assertEqual(body["fleet"]["llm_calls"], 2)
+
+    def test_plan_dashboard_route(self):
+        item = api_event()
+        item.update({
+            "turn_id": "t1", "api_request_id": "r1", "api_call_count": 1,
+            "base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
+            "ended_at": 1002.0,
+        })
+        plans.on_pre_api(**item)
+        plans.on_post_api(**item)
+        body = self.client.get("/plan-dashboard").json()
+        self.assertTrue(body["ok"])
+        route = body["dashboard"]["routes"][0]
+        self.assertEqual(route["channel"], "Agent Plan")
+        self.assertEqual(route["output_tokens"], 100)
+        self.assertEqual(route["cache_hit_pct"], 60.0)
+        status = self.client.get("/plan-dashboard/status").json()
+        self.assertTrue(status["configured"])
 
     def test_status_route(self):
         body = self.client.get("/status").json()

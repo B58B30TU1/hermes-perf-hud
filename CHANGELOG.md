@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Gateway / Plan dashboard**: an authenticated HTML page at Dashboard → Perf HUD,
+  with one card per channel and model, live active-call estimates, confirmed decode
+  rates, full-API TPS, median TTFT, token/cache/reasoning totals, errors and recent calls.
+- Passive stream observers (`on_stream_start`, `on_stream_delta`, `on_stream_end`) and
+  auxiliary-call observers. Stream handlers retain only `len(delta)`, never its text.
+- Local endpoint grouping for loopback, RFC1918, `.local` and common container hosts.
+- Per-process JSON snapshots with merged, de-duplicated reads for Gateway/Desktop or
+  isolated-worker deployments.
+- `GET /plan-dashboard` and `/plan-dashboard/status` REST routes.
+- Thirteen dashboard tests covering channel classification, rate formulas, short-stream
+  suppression, errors, stream privacy, stale calls and multi-process merging.
+
 ## [1.0.0] — 2026-10-28
 
 First public release. Verified against a packaged Hermes Desktop build
@@ -52,8 +68,8 @@ real sessions.
   `@hermes/plugin-sdk`.
 - All nine observer hooks are read-only: no handler returns a value, blocks a
   tool, or mutates a message. Disabling the plugin cannot change how a turn runs.
-- No network requests are made by this plugin. The only outbound path is the
-  in-process desktop bridge; the REST routes are served by the local dashboard.
+- No provider or third-party requests are made by this plugin. The only outbound path is
+  the in-process desktop bridge; its HTML page polls only the local Hermes Dashboard.
 - Requires Hermes `>=0.22.5` (the first release whose desktop SDK exposes
   `STATUSBAR_AREAS`).
 - The desktop half is materialised into `<HERMES_HOME>/desktop-plugins/` by the

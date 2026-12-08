@@ -35,20 +35,22 @@ runtime.py  ──  one live registry (module hermes_perf_hud_runtime)
 
 ## 1. Observer hooks
 
-`__init__.py` registers nine hooks through `ctx.register_hook(name, handler)`:
+`__init__.py` registers fourteen hooks through `ctx.register_hook(name, handler)`:
 
 | Hook | Handler | Purpose |
 | --- | --- | --- |
 | `pre_api_request` | `runtime.on_pre_api` | model/provider identity, session heartbeat |
 | `post_api_request` | `runtime.on_post_api` | the measurement point: usage, `api_duration`, `first_chunk_at` |
 | `api_request_error` | `runtime.on_api_error` | failed attempts (counted, never rate-limited away) |
+| `pre_auxiliary_call`, `post_auxiliary_call` | `plan_dashboard` | auxiliary traffic in the channel/model view only |
+| `on_stream_start`, `on_stream_delta`, `on_stream_end` | `plan_dashboard` | active-stream lifecycle and character counts, never text |
 | `post_llm_call` | `runtime.on_post_turn` | turn counter |
 | `post_tool_call` | `runtime.on_tool_call` | tool duration and status |
 | `on_session_start` | `session_start` | timestamp the session |
 | `on_session_end`, `on_session_finalize` | `session_end` | flush the history record |
 | `on_session_delete` | `runtime.on_session_delete` | purge that session's record |
 
-All nine are *observers*. No handler returns a value, none can block a tool, and
+All fourteen are *observers*. No handler returns a value, none can block a tool, and
 none mutates a message — with the plugin disabled a turn behaves identically.
 `plugin.yaml` declares exactly this list, and `hermes plugins validate` compares
 the declaration against the registrations.
@@ -150,6 +152,29 @@ be diagnosed from outside.
 No DOM is patched, no internal component is reached into, and nothing is styled
 outside the host's own primitives.
 
+## 7a. Gateway / Plan dashboard
+
+`plan_dashboard.py` is an independent collector: it does not change the session
+aggregate or the chip. It subscribes to request, auxiliary and stream observers,
+then groups completed calls by `channel_for(base_url, provider)` plus model.
+Ark's public `/api/plan/v3` and `/api/coding/v3` paths become Agent/Coding Plan;
+loopback, RFC1918, `.local` and common container hostnames become Local.
+
+Stream deltas are reduced to `len(delta)` at the handler boundary. A five-second
+character window multiplied by the model's previous token/character ratio is shown
+only as an **estimate**. On completion, provider usage replaces it with the
+confirmed decode rate. Tool-call responses are excluded from ratio calibration
+because tool arguments do not pass through the text observer.
+
+Every process writes `<plugin state dir>/plan-dashboard/state-<pid>.json` through
+an atomic replace. The read path merges those files and de-duplicates request IDs,
+so Gateway/Desktop or isolated workers cannot overwrite one another. Active rows
+older than 30 minutes are treated as abandoned, not live.
+
+The dashboard itself is static HTML served from the plugin's authenticated
+Dashboard assets. Its only network path is `GET /api/plugins/perf-hud/plan-dashboard`
+once per second while visible; it sends no model or local-endpoint probes.
+
 ## 8. History persistence
 
 `history.py` keeps a single JSON file per Hermes profile
@@ -187,7 +212,9 @@ child has its own registry:
 * `GET /history` stays complete, because the file is on shared disk.
 
 This deployment runs `plugins.isolation: host`, where none of this applies.
-`hermes plugins validate` reports the isolation mode for exactly this reason.
+The limitation above concerns the session/chip registry; the separate Plan Dashboard
+merges its per-process snapshots on disk. `hermes plugins validate` reports the
+isolation mode for exactly this reason.
 
 ## 11. Privacy boundary
 

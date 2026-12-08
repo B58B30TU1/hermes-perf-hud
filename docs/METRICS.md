@@ -4,8 +4,9 @@ Every number Perf HUD shows, with the exact formula the code uses. Threshold of
 honesty first: two of these look alike and are not — `TPS` and `Session Avg TPS`
 are different metrics, and the UI never mixes them.
 
-Source of truth: `aggregation.py` (`SessionAggregate`) and the snapshot it emits.
-The Desktop half only formats what it receives.
+Source of truth: `aggregation.py` (`SessionAggregate`) for the chip/session snapshot,
+and `plan_dashboard.py` for the multi-channel Gateway view. The Desktop half only
+formats what it receives.
 
 ## TPS (core-compatible)
 
@@ -61,6 +62,34 @@ Median is the headline because one cold start should not move it; the mean and
 `ttft_samples` ride along in the snapshot. A call whose payload has no
 `first_chunk_at` produces **no sample** — it is not counted as zero, and the
 field reads `—` until a real sample exists.
+
+## Gateway / Plan dashboard rates
+
+These fields are computed by `plan_dashboard.py` and are separate from the chip's
+core-compatible session TPS:
+
+```
+confirmed decode = output_tokens / (ended_at − first_chunk_at)
+full API rate    = output_tokens / api_duration
+```
+
+Both route-level averages use **sum of tokens over sum of durations** for the
+latest 10 completed calls. A stream shorter than 250 ms produces no decode sample:
+tool/usage frames can otherwise arrive in one burst and inflate the rate. It still
+produces a full-API sample. Errors count as calls/errors but neither rate includes
+them.
+
+While a call is active, upstream token usage is normally unavailable. The active
+rate is therefore explicitly labelled as an estimate:
+
+```
+live estimate = characters_streamed_in_5s / window_seconds × calibrated_ratio
+calibrated_ratio = provider output_tokens / observed stream characters
+```
+
+Only completed non-tool responses calibrate that ratio. Missing token fields stay
+`null`, never a fabricated zero. Route cards also show median TTFT, the cache-hit
+formula above, token/reasoning sums and call/error counts.
 
 ## Tokens
 

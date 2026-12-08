@@ -1,8 +1,13 @@
 {
   "name": "perf-hud",
   "label": "Perf HUD",
-  "description": "Live TPS, TTFT, LLM calls, cache hit rate and tool time in the desktop status bar, with an optional 50-session local history.",
+  "description": "Live status-bar TPS/TTFT plus a multi-channel Gateway dashboard, local history, cache and token metrics.",
   "icon": "Activity",
   "version": "1.0.0",
+  "tab": {
+    "path": "/perf-hud",
+    "position": "after:analytics"
+  },
+  "entry": "dist/index.js",
   "api": "plugin_api.py"
 }

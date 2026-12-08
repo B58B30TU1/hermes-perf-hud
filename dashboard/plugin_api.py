@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query
 router = APIRouter()
 
 RUNTIME_MODULE = "hermes_perf_hud_runtime"
+PLAN_MODULE = "hermes_perf_hud_plan_dashboard"
 
 
 def _runtime():
@@ -33,6 +34,20 @@ def _runtime():
         raise HTTPException(status_code=500, detail="perf-hud runtime is missing")
     module = importlib.util.module_from_spec(spec)
     sys.modules[RUNTIME_MODULE] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _plans():
+    """The same multi-channel collector configured by the hook layer."""
+    if PLAN_MODULE in sys.modules:
+        return sys.modules[PLAN_MODULE]
+    path = Path(__file__).resolve().parent.parent / "plan_dashboard.py"
+    spec = importlib.util.spec_from_file_location(PLAN_MODULE, path)
+    if spec is None or spec.loader is None:  # pragma: no cover
+        raise HTTPException(status_code=500, detail="perf-hud plan dashboard is missing")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[PLAN_MODULE] = module
     spec.loader.exec_module(module)
     return module
 
@@ -94,6 +109,17 @@ def reset(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 def clear_history() -> Dict[str, Any]:
     rt = _runtime()
     return {"ok": True, **rt.clear_history()}
+
+
+@router.get("/plan-dashboard")
+def plan_dashboard() -> Dict[str, Any]:
+    """Merged Gateway/Desktop traffic grouped by channel and model."""
+    return {"ok": True, "dashboard": _plans().snapshot()}
+
+
+@router.get("/plan-dashboard/status")
+def plan_dashboard_status() -> Dict[str, Any]:
+    return {"ok": True, **_plans().status()}
 
 
 @router.get("/status")

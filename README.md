@@ -32,6 +32,9 @@ popover      TPS · Session Avg TPS · TTFT · LLM calls ·
 | **Session duration** | Wall clock from the first observed event to the latest — never the span of a single API call. |
 | **Status-bar chip** | `tps` (`96.6 t/s`), `tps_ttft` (`96.6 t/s · 980ms`) or `calls` (`29 calls`). |
 | **Performance popover** | Every metric above in one table, with model and provider identity. |
+| **Gateway / Plan dashboard** | A full HTML page grouping real Gateway, Desktop and auxiliary traffic by channel and model, with active-call estimates, confirmed decode rates, full-API TPS, TTFT, token/cache counters, errors and recent-call history. |
+| **Local model visibility** | Loopback, RFC1918, `.local` and container-host endpoints are grouped as `Local` automatically; no endpoint is probed. |
+| **Multi-process safety** | Gateway and Dashboard writers keep per-process snapshots; reads merge and de-duplicate them, so one writer cannot overwrite the other's metrics. |
 | **History** | On by default: performance metadata for the last 50 sessions, one JSON file per profile. No content, ever. |
 | **Reset / clear controls** | `Reset current statistics` zeroes the plugin's own counters; `Clear history` empties the history file. Neither touches Hermes session state. |
 
@@ -182,10 +185,10 @@ dict with no text key, and the history writer persists an allow-list
 prompt/response/argument/result fields and then scan the snapshot, the broadcast
 payload and the JSON on disk for it.
 
-**Network requests: none.** The plugin makes no outbound connections. The only
-cross-process path is the in-process desktop event bridge
-(`broadcast_plugin_event`); the REST routes are served by your own local dashboard.
-No credentials, no OAuth, no background service, no subprocess.
+**Network requests: none toward providers or third parties.** The only outbound path is
+the in-process desktop event bridge; the REST routes and dashboard polling stay on
+your own Hermes Dashboard. No provider or local-model endpoint is contacted by the
+plugin itself. No credentials, no OAuth, no background service, no subprocess.
 
 ## Architecture
 
@@ -194,7 +197,7 @@ observer hooks → aggregation → runtime registry → Python→Desktop event b
               → Desktop SDK → status-bar chip → popover → optional local history
 ```
 
-* `__init__.py` registers nine observer hooks and wraps each in a fail-open guard,
+* `__init__.py` registers fourteen observer hooks and wraps each in a fail-open guard,
   so a telemetry bug can never break a turn.
 * `aggregation.py` is pure — events in, snapshot out, no I/O, no host imports.
 * `runtime.py` is the single process-wide registry, shared by the hook half and the
@@ -220,6 +223,8 @@ the privacy boundary and the REST surface — are in
 | `POST /reset` | Zero the plugin's in-memory aggregation for one session (or all). |
 | `POST /clear-history` | Empty the history file. Keeps live counters. |
 | `GET /status` | Version, tracked sessions, broadcast counters, history stats. |
+| `GET /plan-dashboard` | Merged channel/model cards, active streams, confirmed rates, token/cache/error counters and recent calls. |
+| `GET /plan-dashboard/status` | Collector configuration, writer count and latest snapshot timestamp. |
 
 ## Controls
 
@@ -273,7 +278,7 @@ auth ticket; unauthenticated requests get a masked 404, not a 401.
 
 ```bash
 cd tests
-python -m unittest discover -v          # 65 tests, stdlib only — no pytest needed
+python -m unittest discover -v          # 78 tests, stdlib only — no pytest needed
 ```
 
 ```bash
