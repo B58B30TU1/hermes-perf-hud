@@ -3,10 +3,11 @@ version: 1.0.0
 manifest_version: 1
 kind: standalone
 description: >-
-  Live performance HUD for the Hermes desktop app plus a multi-channel Gateway
+  Live performance HUD for Hermes Webapp/Desktop plus a multi-channel Gateway
   dashboard: status-bar TPS, TTFT, active stream estimates, confirmed decode rates,
-  token/cache counters, tool time, local history and recent provider calls. Observes public hooks only — no core
-  changes, and never stores prompts, responses or tool payloads.
+  token/cache counters, tool time, local history and recent provider calls. The Plan
+  Dashboard registers an official `/perf-hud/plans` route and sidebar entry. Observes
+  public hooks only — no core changes, and never stores prompts, responses or tool payloads.
 author: Georgios Kaukas (g3org3yo)
 license: MIT
 homepage: https://github.com/g3org3yo/hermes-perf-hud

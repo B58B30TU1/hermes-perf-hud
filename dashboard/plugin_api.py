@@ -111,6 +111,21 @@ def clear_history() -> Dict[str, Any]:
     return {"ok": True, **rt.clear_history()}
 
 
+@router.get("/plan-dashboard/source")
+def plan_dashboard_source() -> Dict[str, Any]:
+    """Return the fixed static document for the new Desktop/Webapp srcdoc bridge.
+
+    The document is read through the plugin's authenticated, namespace-scoped
+    REST door instead of a hard-coded server URL. No caller-supplied path is
+    accepted, and the frame still receives metrics through a separate route.
+    """
+    source = Path(__file__).resolve().with_name("plan-dashboard.html")
+    try:
+        return {"ok": True, "html": source.read_text(encoding="utf-8")}
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="perf-hud plan dashboard document is missing") from exc
+
+
 @router.get("/plan-dashboard")
 def plan_dashboard() -> Dict[str, Any]:
     """Merged Gateway/Desktop traffic grouped by channel and model."""

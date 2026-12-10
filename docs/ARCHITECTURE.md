@@ -139,11 +139,14 @@ be diagnosed from outside.
 ## 7. Desktop surface
 
 `desktop/plugin.js` is ESM that imports **only** from `@hermes/plugin-sdk`
-(`STATUSBAR_AREAS`, `Popover`, `Separator`, `Button`, `cn`, `host`), `react`, and
-`react/jsx-runtime`. It renders with raw `jsx()` calls and no build step.
+(`STATUSBAR_AREAS`, `ROUTES_AREA`, `SIDEBAR_NAV_AREA`, `Popover`, `Separator`,
+`Button`, `cn`, `host`), `react`, and `react/jsx-runtime`. It renders with raw `jsx()`
+calls and no build step.
 
 * the chip is registered into `STATUSBAR_AREAS.right` and shows one metric at
   rest (`chip_metric`: `tps`, `tps_ttft`, `calls`);
+* the Plan Dashboard page is registered at `/perf-hud/plans` through
+  `ROUTES_AREA`, with a matching `SIDEBAR_NAV_AREA` entry in Webapp/Desktop;
 * the popover reads `onEvent("stats.update")` while open and polls `/snapshot`
   as a fallback;
 * the controls call `POST /reset` and `POST /clear-history` through the plugin's
@@ -176,9 +179,19 @@ from the profile's `state.db` with SQLite's read-only URI and a 60-second cache.
 The resolver is injectable in tests. Missing databases/rows fall back to the public
 session ID and hook platform; no title is inferred from prompt content.
 
-The dashboard itself is static HTML served from the plugin's authenticated
-Dashboard assets. Its only network path is `GET /api/plugins/perf-hud/plan-dashboard`
-once per second while visible; it sends no model or local-endpoint probes.
+The dashboard has one static HTML implementation, `dashboard/plan-dashboard.html`.
+On the legacy Dashboard, `dashboard/dist/index.js` embeds the authenticated static
+asset directly and the page polls `GET /api/plugins/perf-hud/plan-dashboard` once per
+second while visible.
+
+On current Webapp/Desktop, the `/perf-hud/plans` route first obtains that same fixed
+document from `GET /plan-dashboard/source` through the authenticated,
+namespace-scoped `ctx.rest` door. It renders the document as a named, sandboxed
+`srcdoc` frame and polls `GET /plan-dashboard` through `ctx.rest`, passing only the
+metrics snapshot to the frame with `postMessage`. The frame has an opaque origin and
+accepts messages only from `window.parent`; no server URL or session token is embedded
+or forwarded. The direct legacy polling branch never runs in this named bridge mode.
+No model or local-endpoint probes are sent by either presentation path.
 
 ## 8. History persistence
 
@@ -237,9 +250,9 @@ written JSON for it.
 
 ## 12. Limitations
 
-* The desktop half is materialised into `<HERMES_HOME>/desktop-plugins/` by the
-  Electron app **at startup**; there is no CLI trigger, so the chip appears after
-  a restart.
+* Current Webapp/Desktop hosts watch the desktop half after materialising it into
+  `<HERMES_HOME>/desktop-plugins/`; **Reload desktop plugins** forces an immediate
+  rescan. Older Electron hosts may still need one restart.
 * A run with no desktop client (`hermes chat`, cron) aggregates and persists, but
   broadcasts to nobody — counting on the `broadcast_errors` is not an error state.
 * TTFT needs `first_chunk_at`; providers that do not report it yield no sample.

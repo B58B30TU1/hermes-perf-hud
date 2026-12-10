@@ -143,6 +143,16 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(len(body["sessions"]), 2)
         self.assertEqual(body["fleet"]["llm_calls"], 2)
 
+    def test_plan_dashboard_source_route_serves_the_fixed_document(self):
+        response = self.client.get("/plan-dashboard/source")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["ok"])
+        self.assertIn("<title>Perf HUD — Gateway / Plan Dashboard</title>", body["html"])
+        self.assertIn('window.name==="perf-hud-plan-dashboard"', body["html"])
+        self.assertIn('message.type!=="perf-hud:plan-dashboard"', body["html"])
+        self.assertIn('event.source!==window.parent', body["html"])
+
     def test_plan_dashboard_route(self):
         item = api_event()
         item.update({
